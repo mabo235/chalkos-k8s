@@ -1,6 +1,7 @@
 package rollout
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -16,8 +17,9 @@ import (
 // PlanArgs are the plan hook's: every node of the cluster the run read, with the config and image
 // it runs and is given and its facts, and the run's flags.
 type PlanArgs struct {
-	Nodes map[string]PlanNode `json:"nodes"`
-	Flags Flags               `json:"flags"`
+	Nodes          map[string]PlanNode `json:"nodes"`
+	Flags          Flags               `json:"flags"`
+	PreviousStages map[string]string   `json:"previousStages,omitempty"`
 }
 
 // Flags are the k8s descriptor's flags, at the values the run's --set gave them.
@@ -96,14 +98,13 @@ type PlanFacts struct {
 }
 
 // PlanStage is a stage of the plan: the nodes select holds for get the desired config and the
-// image named, once requires holds; a stage whose done holds is skipped.
+// image named once requires holds.
 type PlanStage struct {
 	Name     string         `json:"name"`
 	Select   string         `json:"select"`
 	Config   string         `json:"config"`
 	Image    string         `json:"image"`
 	Requires string         `json:"requires,omitempty"`
-	Done     string         `json:"done,omitempty"`
 	Versions map[string]any `json:"versions,omitempty"`
 }
 
@@ -127,8 +128,9 @@ type planNode struct {
 // included: the control planes first, one at a time as the descriptor orders them, then the other
 // nodes once every control plane runs the new API server. When an upgrade's
 // kubelet would be newer than the API servers the control planes run, the control planes get the
-// config on the images they run first, and every node the image after. A change that leaves the
-// API server is no stage.
+// config on the images they run first, and every node the image after. A new run that leaves
+// the API server unchanged needs no stages. A resume keeps its previous split while checking
+// the current versions again.
 //
 // It denies, holding the API server the desired config names to Kubernetes's version skew policy
 // against what the nodes run: two versions named (VERSIONS_DIFFER); another major
@@ -162,13 +164,13 @@ func Plan(a PlanArgs) hook.Result[PlanFacts] {
 	for _, n := range nodes {
 		bounded = bounded || first != "" && n.api != (imageref.Version{}) && n.api != next
 	}
-	if !bounded {
+	if !bounded && (first == "" || len(a.PreviousStages) == 0) {
 		return checkKubelets(nodes)
 	}
 	if r := checkAPIServer(nodes, next, a.Flags.AllowDowngrade); r != nil {
 		return *r
 	}
-	return hook.OK(PlanFacts{Stages: stagesOf(nodes, next)}, "the API server goes to %s", next.Release())
+	return hook.OK(PlanFacts{Stages: stagesOf(nodes, next, a.PreviousStages)}, "the API server goes to %s", next.Release())
 }
 
 // readPlanNode reads the versions of a node of the plan's arguments.
@@ -316,7 +318,7 @@ func checkAPIServer(nodes []planNode, next imageref.Version, allowDowngrade bool
 // the other nodes once every control plane runs it, as Kubernetes's version skew policy has
 // control planes go first; with kubelets that would be newer than the API servers the control
 // planes run, the control planes' config alone first, then every node's image.
-func stagesOf(nodes []planNode, next imageref.Version) []PlanStage {
+func stagesOf(nodes []planNode, next imageref.Version, previous map[string]string) []PlanStage {
 	image, ahead := "running", false
 	oldest := extreme(nodes, ControlPlane, apiServer, false)
 	for _, n := range nodes {
@@ -325,15 +327,24 @@ func stagesOf(nodes []planNode, next imageref.Version) []PlanStage {
 			ahead = ahead || oldest != nil && n.newKubelet.Minors(oldest.api) > 0
 		}
 	}
+	// Once the API servers have changed, live skew no longer identifies
+	// the original split. A config version alone cannot finish a stage:
+	// its final member might still owe confirmation or a restart release.
+	if !ahead && len(previous) > 0 {
+		image, ahead = previous["kubelets"]
+		if !ahead {
+			image = cmp.Or(previous["control-plane"], previous["nodes"])
+		}
+	}
 	versions := map[string]any{"apiServer": next.Release()}
 	if ahead {
 		return []PlanStage{
-			{Name: "control-plane", Select: "role.coordinator", Config: "desired", Image: "running", Done: atNewAPIServer, Versions: versions},
+			{Name: "control-plane", Select: "role.coordinator", Config: "desired", Image: "running", Versions: versions},
 			{Name: "kubelets", Select: "true", Config: "desired", Image: image, Requires: atNewAPIServer, Versions: versions},
 		}
 	}
 	return []PlanStage{
-		{Name: "control-plane", Select: "role.coordinator", Config: "desired", Image: image, Done: atNewAPIServer, Versions: versions},
+		{Name: "control-plane", Select: "role.coordinator", Config: "desired", Image: image, Versions: versions},
 		{Name: "nodes", Select: "!role.coordinator", Config: "desired", Image: image, Requires: atNewAPIServer, Versions: versions},
 	}
 }
