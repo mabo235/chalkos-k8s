@@ -62,6 +62,7 @@ let
     in
     {
       ceph = has "rbd" && config.services.lvm.enable;
+      cephVolume = config.chalkos.usr.links ? "bin/pvs" && config.chalkos.usr.links ? "sbin/vgcreate";
       kubevirt = lib.elem "kubevirt" config.chalkos.kernel.moduleGroups;
       iommu = lib.elem "intel_iommu=on" config.boot.kernelParams && has "vfio_pci";
       longhorn = config.systemd.services ? iscsid && config.chalkos.usr.links ? "sbin/iscsiadm";
@@ -77,6 +78,7 @@ let
   want = {
     k8s-features-on = {
       ceph = true;
+      cephVolume = true;
       kubevirt = true;
       iommu = true;
       longhorn = true;
@@ -86,6 +88,7 @@ let
     };
     k8s-features-off = {
       ceph = false;
+      cephVolume = false;
       kubevirt = false;
       iommu = false;
       longhorn = false;
@@ -95,6 +98,7 @@ let
     };
     k8s-features-container = {
       ceph = false;
+      cephVolume = false;
       kubevirt = false;
       iommu = false;
       longhorn = false;
