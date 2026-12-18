@@ -54,8 +54,8 @@ API from where chalkctl runs.
 
 ## The plan hook holds the API server to the skew policy
 
-The descriptor names a change `apiServer`: the version of `images.apiServer` that a node's desired
-config gives it, patch releases included. Before a delivery or an upgrade changes any node, the
+The descriptor orders control planes when a document used by `k8s-prepare` changes. This
+includes a new digest under the same tag. Before a delivery or an upgrade changes any node, the
 engine calls the flavor's `plan` hook on the first control plane. The hook gets every node of the
 cluster with what it runs and what the run gives it. A run that changes no node's API server is no
 stage, and the hook only refuses an image whose kubelet would be newer than the oldest API server
@@ -96,17 +96,22 @@ time, in the order of their names, and gives each its config on trial. For each 
    quorum while this node's API server restarts. With fewer than three voters it does not, and
    chalkctl refuses the run unless `--allow-disruption` accepts that the cluster's API may be
    unavailable meanwhile.
+   Preparing the node issues fresh certificates even when etcd keeps its image. The run takes
+   the member's restart reservation and hands off etcd leadership and the VIPs before delivery.
 2. chalkctl delivers the config on trial. The node renders its cluster again, restarts
    `k8s-prepare` and the kubelet, and the kubelet replaces the static pods with ones of the new
    images.
 3. The `delivered` gate `components-current` waits until the node's Node is Ready and the mirror
-   pods of kube-apiserver, kube-controller-manager, kube-scheduler and etcd name the configured images and are
-   Ready. The kubelet replaces a static pod and its mirror pod together, so a Ready mirror pod that
+   pods of kube-apiserver, kube-controller-manager, kube-scheduler and etcd name the configured
+   images and are Ready. It also checks the serving certificates and the hashes of the files
+   mounted by the pods. The kubelet replaces a static pod and its mirror pod together, so a pod that
    names the new image belongs to the new pod. A Node whose Ready condition names the container
    network as its only cause, `NetworkReady=false`, passes too: a cluster created without a CNI
    keeps its Nodes NotReady until one runs, and the static pods use the host's network.
 4. chalkctl confirms the trial, which the node keeps only once its own health check, the kubelet's
-   health included, passes.
+   health included, passes. The delivered action releases the reservation after confirmation.
+   A failed or interrupted delivery can leave the lease in place until it expires. Verify
+   membership and the active config before resuming.
 
 The other nodes get the config once every control plane runs the new API server, and each passes
 the same `delivered` gate, which on a worker checks its Node alone. A control plane whose static

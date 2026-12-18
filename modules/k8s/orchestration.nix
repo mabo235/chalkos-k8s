@@ -12,12 +12,9 @@
 # address, which a lab's host or an operator behind NAT does not.
 #
 # Rollout: upgrades, reboots and deliveries take the control planes first, one at a time, while
-# their image or the API server their config names changes. A control plane's reboot, and its API
-# server's restart, wait for etcd's quorum on another control plane, and hand etcd's leadership
-# away first; a reboot holds etcd's restart reservation from before its drain until the node's
-# member is a healthy voter again; a node of the cluster is drained before its reboot and uncordoned after it; a change
-# of the API server is planned in stages, the control planes before the other nodes; and the
-# cluster's health reads etcd, the API servers and the Nodes between the waves.
+# their image or an input to k8s-prepare changes. Both paths protect etcd's quorum and hand
+# leadership and VIPs away. Only a reboot drains and uncordons the node. A change of API server
+# version runs in stages, with cluster health checked between waves.
 {
   chalkosLib,
   config,
@@ -31,9 +28,10 @@ let
   member = "role.coordinator && node.status.k8s.etcd.member";
   anyControlPlane = on.anyOf (cel member);
   anyOtherControlPlane = on.anyOf (cel "${member} && node.name != target.name");
-  # Whether the change gives the target another API server than its running config names, patch
-  # releases included.
-  boundedVersion = ''change.k8s.apiServer != "" && target.status.k8s.versions.apiServer != change.k8s.apiServer'';
+  # Preparing a control plane replaces certificates and can restart every static pod
+  # even when an image changes only by digest.
+  inputs = builtins.toJSON config.chalkos.outputs.k8s-cluster.inputs;
+  restart = "role.coordinator && role.member && change.k8s.prepare";
   # The cluster's health degraded by the target alone: its etcd member, API server or Node.
   targetOnly = ''
     facts.etcd.voters.filter(v, !v.healthy).all(v, v.name == target.name) &&
@@ -67,15 +65,12 @@ in
     };
     holdNote = "cordoned";
     messages.noCoordinator = "%s is drained through a control plane, but the cluster has none to ask; pass --file, or give a control plane's address with --address";
-    changes.apiServer = cel ''
-      desired.config.documents.exists(d, d.kind == "Cluster")
-        ? string(imageVersion(desired.config.documents.filter(d, d.kind == "Cluster")[0].spec.images.apiServer))
-        : ""'';
+    changes.prepare = cel "change.documents.exists(d, d.kind in ${inputs})";
     order = [
       {
         select = cel "role.coordinator";
         maxParallel = 1;
-        when = cel "change.image || (${boundedVersion})";
+        when = cel "change.image || change.k8s.prepare";
       }
       { select = cel "true"; }
     ];
@@ -159,19 +154,37 @@ in
       beforeDelivery = {
         gates = [
           (hooks.etcd-quorum.on anyOtherControlPlane {
-            when = cel "role.coordinator && (${boundedVersion})";
+            when = cel restart;
             args = {
               node = cel "target.name";
-              reboot = false;
+              reboot = true;
             };
             disruptive = {
               when = cel "target.status.k8s.etcd.voter && ${voters} < 3";
-              reason = cel ''"the API server of " + target.name + " restarts, and with fewer than three control planes the cluster's API may be unavailable meanwhile"'';
+              reason = cel ''"etcd may restart on " + target.name + " with fewer than three control planes"'';
             };
           })
         ];
+        actions = [
+          (hooks.etcd-restart-reserve.on anyControlPlane {
+            when = cel restart;
+            args.node = cel "target.name";
+          })
+          (hooks.etcd-move-leader.on anyOtherControlPlane {
+            when = cel "${restart} && target.status.k8s.etcd.leader && ${voters} > 1";
+            args = {
+              away = cel "target.name";
+              leader = "";
+            };
+          })
+          (hooks.vip-release.on on.target { when = cel "${restart} && role.vipHolder"; })
+        ];
         timeout = "1m";
         onTimeout = "fail";
+        expectDegraded = {
+          when = cel targetOnly;
+          for = "15m";
+        };
       };
       # chalkctl node remove: a node is drained through another control plane, and a control
       # plane leaves etcd, before its name is retired.
@@ -203,6 +216,14 @@ in
       ];
       delivered = {
         gates = [ (hooks.components-current.on on.target { }) ];
+        # A delivered action runs after confirmation. The new documents are
+        # current by now, so the change that acquired the lease may be empty.
+        actions = [
+          (hooks.etcd-restart-release.on anyControlPlane {
+            when = cel "role.coordinator && role.member";
+            args.node = cel "target.name";
+          })
+        ];
         expectDegraded = {
           when = cel targetOnly;
           for = "5m";

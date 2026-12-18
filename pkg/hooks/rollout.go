@@ -189,5 +189,9 @@ func (h *Hooks) componentsCurrent(ctx context.Context, _ hook.Call, _ hook.None)
 	if err != nil {
 		return hook.Retry[hook.None](agentRetry, "%v", err)
 	}
+	// A new preparation changes certificates even if all images stay put.
+	if s.Phase == agent.PhaseBootstrapped && !s.ControlPlaneCurrent {
+		return hook.Retry[hook.None](agentRetry, "waiting for the control plane to serve its prepared files")
+	}
 	return hook.OK(hook.None{}, "its components are current")
 }
