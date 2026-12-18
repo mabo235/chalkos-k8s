@@ -22,6 +22,7 @@ import (
 	"github.com/chalkos-dev/chalkos/pkg/atomicfile"
 	"github.com/chalkos-dev/chalkos/pkg/config"
 	"github.com/chalkos-dev/chalkos/pkg/config/slot"
+	"github.com/chalkos-dev/chalkos/pkg/imageref"
 	"github.com/chalkos-dev/chalkos/pkg/nodetrust"
 	"github.com/chalkos-dev/chalkos/pkg/tool"
 )
@@ -116,11 +117,9 @@ func ControlPlane(ctx context.Context, r tool.Runner, runDir, etcdDir, mark stri
 // current, and reads both files again for every pull.
 const clientFile = "k8s-registry-client.pem"
 
-// registryHosts returns containerd's hosts.toml of each registry the node's Mirror, Registry and
-// ClusterRegistry documents below runDir name, by its directory below containerd's config_path
-// dir. The cluster registry's endpoints come first, the one this node serves first of them; with
-// client, containerd presents dir's clientFile to them.
-func registryHosts(runDir, dir string, client bool) (map[string]string, error) {
+// registryFiles returns paths relative to containerd's config_path. Cluster endpoints
+// precede other mirrors and use the node credential when available.
+func registryFiles(runDir, dir string, client bool) (map[string]string, error) {
 	docs, err := slot.ReadRuntime(runDir)
 	if err != nil {
 		return nil, err
@@ -146,7 +145,31 @@ func registryHosts(runDir, dir string, client bool) (map[string]string, error) {
 			}
 		}
 	}
-	return r.HostsTOML(first), nil
+	files := map[string]string{}
+	for host, hosts := range r.HostsTOML(first) {
+		files[filepath.Join(host, "hosts.toml")] = hosts
+	}
+	for _, login := range r.Logins {
+		if login.Insecure || login.CA == "" {
+			continue
+		}
+		host, _ := imageref.RegistryHost(login.Host) // Already checked by RegistriesOf.
+		if host == imageref.DockerHub {
+			host = "docker.io"
+		}
+		if host == "_default" {
+			return nil, fmt.Errorf("registry %q cannot have a host-specific CA", host)
+		}
+		ca := filepath.Join(nodetrust.Dir, nodetrust.ClusterCAFile)
+		if login.CA != config.CAFromCluster {
+			ca = "ca.crt"
+			files[filepath.Join(host, ca)] = login.CA
+		}
+		// Root settings apply to the server. Each mirror retains its own trust.
+		path := filepath.Join(host, "hosts.toml")
+		files[path] = fmt.Sprintf("ca = %q\n", ca) + files[path]
+	}
+	return files, nil
 }
 
 // nodeCredential is the node's certificate chain and key from credentials, a unit's
@@ -187,7 +210,7 @@ func RegistryMirrors(runDir, dir, credentials string) error {
 	if err != nil {
 		return err
 	}
-	files, err := registryHosts(runDir, dir, client != nil)
+	files, err := registryFiles(runDir, dir, client != nil)
 	if err != nil {
 		return err
 	}
@@ -196,11 +219,15 @@ func RegistryMirrors(runDir, dir, credentials string) error {
 			return err
 		}
 	}
-	for registry, hosts := range files {
-		if err := os.Mkdir(filepath.Join(tmp, registry), 0o755); err != nil {
+	for name, contents := range files {
+		if !filepath.IsLocal(name) || filepath.Dir(name) == "." {
+			return fmt.Errorf("invalid registry file path %q", name)
+		}
+		path := filepath.Join(tmp, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return err
 		}
-		if err := os.WriteFile(filepath.Join(tmp, registry, "hosts.toml"), []byte(hosts), 0o644); err != nil {
+		if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
 			return err
 		}
 	}
