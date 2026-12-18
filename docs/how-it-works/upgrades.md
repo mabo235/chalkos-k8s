@@ -277,8 +277,9 @@ drain w1: pods default/cache have emptyDir volumes, whose data an eviction delet
 
 `--set k8s.deleteEmptyDir=true` evicts them, and their data goes. A drain whose pods do not stop in
 time, or whose evictions the API server refuses for good, stops the run and leaves the node
-cordoned. A node is uncordoned only if the
-annotation shows that a run cordoned it, so a node an operator cordoned stays cordoned.
+cordoned. If an operator has already cordoned the node, the drain stops before eviction.
+The agent checks ownership again after conflicting updates. It only uncordons a node
+with `chalkos.dev/upgrade-cordon` set to `true`.
 
 For recovery when the cluster cannot serve an upgrade, `chalkctl upgrade <node> --recover` skips
 the descriptor's preflight, facts, roles and steps: it neither drains nor uncordons nodes, and
