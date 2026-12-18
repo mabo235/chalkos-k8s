@@ -57,6 +57,11 @@ in
       defaultText = lib.literalMD "the kubelet of the release `chalkos.k8s.version` selects";
       description = "The kubelet of the image's Kubernetes release, built from its source, whose version the image's flavor facts name.";
     };
+    kubeProxy.enable = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Install kube-proxy. Disable it only when another component provides Kubernetes Service routing. Omit images.proxy on such images.";
+    };
     cni.provider = lib.mkOption {
       type = lib.types.enum [
         "flannel"
@@ -76,7 +81,7 @@ in
     chalkos.flavorFacts = {
       kubernetes = cfg.package.version;
       cni = cfg.cni.provider;
-    };
+    } // lib.optionalAttrs (!cfg.kubeProxy.enable) { disableKubeProxy = true; };
     # The Kubernetes release on the image's OCI manifest, for registries and their users to read.
     chalkos.imageDirectory.annotations."dev.chalkos.k8s.version" = cfg.package.version;
 

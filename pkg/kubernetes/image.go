@@ -22,6 +22,8 @@ type Image struct {
 	Version string `json:"kubernetes"`
 	// CNI is the pod network the image ships: CNIFlannel or CNINone.
 	CNI string `json:"cni"`
+	// DisableKubeProxy leaves Service routing to an external implementation.
+	DisableKubeProxy bool `json:"disableKubeProxy,omitempty"`
 	// Container is whether the image is of chalkos's container platform, whose nodes run on
 	// their host's kernel: its kernel-wide settings are the host's.
 	Container bool `json:"container,omitempty"`

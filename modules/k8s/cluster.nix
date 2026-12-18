@@ -8,6 +8,7 @@
   chalkos-k8s,
   chalkosLib,
   config,
+  lib,
   ...
 }:
 let
@@ -18,7 +19,7 @@ in
     inputs = [
       "Node"
       "Cluster"
-      "Flannel"
+    ] ++ lib.optional (config.chalkos.k8s.cni.provider == "flannel") "Flannel" ++ [
       "Endpoint"
       "Host"
       "Network"
