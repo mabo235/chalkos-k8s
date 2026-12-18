@@ -22,6 +22,16 @@
     ];
     services.lvm.enable = true;
 
+    # LVM archives the previous VG before creating its first LV. The
+    # default archive and backup directories are on read-only /etc.
+    environment.etc."lvm/lvm.conf".text = ''
+      backup {
+        archive_dir = "/var/lib/lvm/archive"
+        backup_dir = "/var/lib/lvm/backup"
+      }
+    '';
+    systemd.tmpfiles.rules = [ "d /var/lib/lvm 0700 root root -" ];
+
     # ceph-volume runs LVM through nsenter. The host's system profile is
     # outside the container's search path, even with LVM enabled.
     chalkos.k8s.hostTools = lib.genAttrs [

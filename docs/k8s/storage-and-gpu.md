@@ -57,8 +57,16 @@ stays on for Rook's OSDs on encrypted or metadata devices. The image links the L
 `ceph-volume` runs in the host mount namespace into `/usr/bin` and `/usr/sbin`. If OSD preparation
 fails with `nsenter` exit status 127, check those paths from the preparation pod. A working
 `lvm` command in the container alone does not establish access to the host tools.
-`/lib/modules` holds the image's module
-tree on every chalkos-k8s image, so the charts' `hostPath` mounts of it work as they are.
+
+The host keeps LVM metadata archives and backups under `/var/lib/lvm` on VAR.
+The LVM defaults point into read-only `/etc`. A volume group can exist with no
+logical volumes if archiving failed before the next write. Check `pvs`, `vgs`,
+`lvs` and the first preparation attempt. A later successful job may only
+have skipped the claimed disk. Verify the OSD and its cluster identity
+before using it or considering any recovery.
+
+`/lib/modules` holds the image's module tree on every chalkos-k8s image,
+so the charts' `hostPath` mounts of it work as they are.
 
 Install Rook and Ceph CSI with their charts' default values. They need no values specific to
 chalkos-k8s.
