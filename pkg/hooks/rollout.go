@@ -191,3 +191,11 @@ func (h *Hooks) componentsCurrent(ctx context.Context, _ hook.Call, _ hook.None)
 	}
 	return hook.OK(hook.None{}, "its components are current")
 }
+
+func (h *Hooks) daemonSetsReady(ctx context.Context, _ hook.Call, args agent.DaemonSetCheck) hook.Result[hook.None] {
+	var ready bool
+	if err := askWithin(ctx, apiTimeout, h.o.Socket, http.MethodPost, "/daemonsets-ready", args, &ready); err != nil || !ready {
+		return hook.Retry[hook.None](agentRetry, "waiting for daemonsets %v in %s on %v", args.Names, args.Namespace, args.Nodes)
+	}
+	return hook.OK(hook.None{}, "daemonsets %v in %s ready on %v", args.Names, args.Namespace, args.Nodes)
+}
