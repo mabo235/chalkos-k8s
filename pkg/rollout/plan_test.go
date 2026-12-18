@@ -207,7 +207,7 @@ func TestPlan(t *testing.T) {
 }
 
 // The stages of a change that takes the cluster to a new API server: what they select, the image
-// and config they give, and what requires and done read.
+// and config they give, and the prerequisite for the second stage.
 func TestPlanStages(t *testing.T) {
 	a := planOf(threeAndOne("1.37.3", "1.37.3"), []string{"cp1", "cp2", "cp3", "w1"}, "v1.38.1", map[string]string{"cp1": "1.38.1", "w1": "1.38.1"})
 	resp := answer(t, Plan(a))
@@ -221,10 +221,30 @@ func TestPlanStages(t *testing.T) {
 	}
 	versions := map[string]any{"apiServer": "1.38.1"}
 	want := []PlanStage{
-		{Name: "control-plane", Select: "role.coordinator", Config: "desired", Image: "running", Done: atNewAPIServer, Versions: versions},
+		{Name: "control-plane", Select: "role.coordinator", Config: "desired", Image: "running", Versions: versions},
 		{Name: "kubelets", Select: "true", Config: "desired", Image: "desired", Requires: atNewAPIServer, Versions: versions},
 	}
 	if !reflect.DeepEqual(got.Stages, want) {
 		t.Errorf("stages\n%+v, want\n%+v", got.Stages, want)
+	}
+	// The API servers already run the new version. Resuming the same
+	// upgrade must still finish outstanding actions and roll the kubelets.
+	a = planOf(threeAndOne("1.38.1", "1.37.3"), []string{"cp1", "cp2", "cp3", "w1"}, "v1.38.1", map[string]string{"cp1": "1.38.1", "w1": "1.38.1"})
+	a.PreviousStages = map[string]string{"control-plane": "running", "kubelets": "desired"}
+	resumed := answer(t, Plan(a))
+	if !reflect.DeepEqual(resp.Facts.AsMap(), resumed.Facts.AsMap()) {
+		t.Errorf("resumed stages %v, want %v", resumed.Facts, resp.Facts)
+	}
+}
+
+func TestResumeRetainsConfigStagesAndChecksSkew(t *testing.T) {
+	a := planOf(threeAndOne("1.37.3", "1.37.2"), []string{"cp1", "cp2", "cp3"}, "v1.37.3", nil)
+	a.PreviousStages = map[string]string{"control-plane": "running"}
+	if got := stagesOfAnswer(answer(t, Plan(a))); !slices.Equal(got, []string{"control-plane", "nodes"}) {
+		t.Errorf("resumed stages %v", got)
+	}
+	a.Nodes["w1"].Status["versions"] = map[string]any{"kubelet": "1.38.0"}
+	if got := answer(t, Plan(a)).GetReason().GetReason(); got != KubeletNewer {
+		t.Errorf("reason %s, want %s", got, KubeletNewer)
 	}
 }

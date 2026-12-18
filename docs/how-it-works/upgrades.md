@@ -87,6 +87,11 @@ second gives every node its image. [Stages from a plan
 hook](https://chalkos.dev/how-it-works/node/upgrades/#stages-from-a-plan-hook) describes how the
 engine runs the stages.
 
+On resume the hook rechecks skew against the live versions. It uses the engine's optional
+`previousStages` argument to retain the original split after the API servers have advanced.
+The engine still compares the complete stage definitions and finishes any outstanding
+confirmation or reservation release before moving on to the next stage.
+
 ## The control plane rolls out through config
 
 `chalkctl config apply` of a config that changes the API server takes the control planes one at a
