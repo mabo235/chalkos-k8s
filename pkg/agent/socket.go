@@ -193,6 +193,20 @@ func (a *Agent) Serve(ctx context.Context, path string) error {
 		st, err := a.EtcdState(r.Context())
 		answer(w, st, err)
 	})
+	mux.HandleFunc("POST /daemonsets-ready", func(w http.ResponseWriter, r *http.Request) {
+		var check DaemonSetCheck
+		if err := json.NewDecoder(r.Body).Decode(&check); err != nil {
+			answer(w, nil, err)
+			return
+		}
+		cs, _, err := a.k.apiClient(a.k.etcdMember)
+		if err != nil {
+			answer(w, nil, err)
+			return
+		}
+		ready, err := daemonSetsReady(r.Context(), cs, check)
+		answer(w, ready, err)
+	})
 	mux.HandleFunc("GET /api-servers", func(w http.ResponseWriter, r *http.Request) {
 		f, err := a.APIServers(r.Context())
 		answer(w, f, err)
