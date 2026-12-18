@@ -26,12 +26,8 @@ type ControlPlanePod struct {
 }
 
 // controlPlanePods reads the mirror pods of the node's apiserver, controller-manager, scheduler
-// and etcd, and returns each with what is not so of it, in that order, and a summary of the first
-// three: controlPlaneCurrent once every one runs the cluster's image and is Ready, else the first
-// problem. A Ready mirror pod naming the new image is the new pod's, as the kubelet replaces it
-// with its static pod. etcd is left out of the summary: its image is no version the rollout
-// compares, and the API server answers only while etcd serves. When the pods cannot be listed,
-// there are none and the summary says why.
+// and etcd. It reports the first problem until every mirror pod is Ready on the configured image.
+// An API server can answer while the previous etcd image still runs.
 func controlPlanePods(ctx context.Context, cs kubernetes.Interface, c k8s.Cluster, node string) ([]*ControlPlanePod, string) {
 	pods, err := cs.CoreV1().Pods(metav1.NamespaceSystem).List(ctx, metav1.ListOptions{
 		LabelSelector: manifests.Selector(""),
@@ -56,12 +52,11 @@ func controlPlanePods(ctx context.Context, cs kubernetes.Interface, c k8s.Cluste
 	summary := controlPlaneCurrent
 	for _, want := range []struct {
 		component, image string
-		summed           bool
 	}{
-		{"kube-apiserver", c.Images.KubeAPIServer, true},
-		{"kube-controller-manager", c.Images.KubeControllerManager, true},
-		{"kube-scheduler", c.Images.KubeScheduler, true},
-		{"etcd", c.Images.Etcd, false},
+		{"kube-apiserver", c.Images.KubeAPIServer},
+		{"kube-controller-manager", c.Images.KubeControllerManager},
+		{"kube-scheduler", c.Images.KubeScheduler},
+		{"etcd", c.Images.Etcd},
 	} {
 		cp := &ControlPlanePod{Name: want.component}
 		p := byComponent[want.component]
@@ -81,7 +76,7 @@ func controlPlanePods(ctx context.Context, cs kubernetes.Interface, c k8s.Cluste
 		case !cp.Ready:
 			cp.Message = want.component + " is not Ready"
 		}
-		if want.summed && cp.Message != "" && summary == controlPlaneCurrent {
+		if cp.Message != "" && summary == controlPlaneCurrent {
 			summary = cp.Message
 		}
 		list = append(list, cp)
