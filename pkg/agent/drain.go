@@ -77,9 +77,8 @@ func (k *side) uncordon(ctx context.Context, node string) (bool, error) {
 	return setCordon(ctx, cs, node, false)
 }
 
-// setCordon cordons a node and marks it, unless it was cordoned unmarked, or uncordons a node
-// marked so and removes the mark. A marked node is cordoned again when it was made schedulable
-// since. It reports whether the node is marked (cordon) or was (uncordon).
+// setCordon acquires or releases an upgrade cordon and reports ownership.
+// Check ownership on every retry in case another operator won the update.
 func setCordon(ctx context.Context, cs kubernetes.Interface, name string, cordon bool) (bool, error) {
 	var marked bool
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
@@ -87,9 +86,12 @@ func setCordon(ctx context.Context, cs kubernetes.Interface, name string, cordon
 		if err != nil {
 			return err
 		}
-		_, marked = node.Annotations[upgradeCordon]
+		marked = node.Annotations[upgradeCordon] == "true"
 		switch {
 		case cordon && node.Spec.Unschedulable:
+			if !marked {
+				return refuse(ReasonDrainFailed, "node %s is cordoned outside this upgrade", name)
+			}
 			return nil
 		case cordon:
 			if node.Annotations == nil {

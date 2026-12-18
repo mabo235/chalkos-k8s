@@ -184,12 +184,11 @@ func TestDrain(t *testing.T) {
 	}
 }
 
-// TestDrainKeepsAnOperatorsCordon leaves a node cordoned before unmarked, and cordoned.
+// A maintenance cordon can arrive after preflight while another node reboots.
 func TestDrainKeepsAnOperatorsCordon(t *testing.T) {
 	l := newDrainLab(t, 0, w1(true))
-	got, err := l.drain(0)
-	if err != nil || got.Marked {
-		t.Fatalf("drain = %+v, %v", got, err)
+	if _, err := l.drain(0); !refused(err, ReasonDrainFailed) || len(l.evicted) != 0 {
+		t.Fatalf("drain under operator cordon = %v, evicted %v", err, l.evicted)
 	}
 	if l.uncordon() || !l.node(t).Spec.Unschedulable {
 		t.Error("the upgrade uncordoned a node an operator cordoned")
