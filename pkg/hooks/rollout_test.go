@@ -139,6 +139,30 @@ func TestPlanHookArguments(t *testing.T) {
 	if !ok(r) || len(stages) != 2 {
 		t.Errorf("plan of a minor upgrade: %v", r)
 	}
+
+	// Images with kube-proxy disabled carry disableKubeProxy in their flavor facts, and chalkd
+	// validates hook arguments strictly against the generated schema (additionalProperties: false).
+	for _, h := range New(Options{}).Handlers() {
+		if h.Schema().GetName() != "plan" {
+			continue
+		}
+		nodeProps := h.Schema().GetArgs().AsMap()["properties"].(map[string]any)["nodes"].(map[string]any)["additionalProperties"].(map[string]any)["properties"].(map[string]any)
+		for _, state := range []string{"running", "desired"} {
+			imgProps := nodeProps[state].(map[string]any)["properties"].(map[string]any)["image"].(map[string]any)["properties"].(map[string]any)
+			if imgProps["disableKubeProxy"] == nil {
+				t.Errorf("plan schema omits %s.image.disableKubeProxy", state)
+			}
+		}
+	}
+	external := node("v1.38.0")
+	external["running"].(map[string]any)["image"] = map[string]any{"kubernetes": "1.37.3", "cni": "none", "container": true, "disableKubeProxy": true}
+	external["desired"].(map[string]any)["image"] = map[string]any{"kubernetes": "1.37.3", "cni": "none", "container": true, "disableKubeProxy": true}
+	r = runWith(t, serveAgent(t, map[string]any{}), "plan", map[string]any{"nodes": map[string]any{"cp1": external},
+		"flags": map[string]any{"allowDowngrade": false, "deleteEmptyDir": false}})
+	stages, _ = r.GetFacts().AsMap()["stages"].([]any)
+	if !ok(r) || len(stages) != 2 {
+		t.Errorf("plan with disableKubeProxy: %v", r)
+	}
 }
 
 // vip-release asks chalkos-k8s vip on its own socket, and says whether the node held the VIPs.

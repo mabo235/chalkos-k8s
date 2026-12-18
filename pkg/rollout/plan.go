@@ -67,12 +67,13 @@ type Document struct {
 }
 
 // ImageFacts are an image's flavor facts as a descriptor reads them as node.image: the kubelet's
-// release, the pod network and whether the image is of the container platform; empty for an image
-// without them.
+// release, the pod network, whether the image is of the container platform and whether kube-proxy
+// is disabled; empty for an image without them.
 type ImageFacts struct {
-	Kubernetes string `json:"kubernetes,omitempty"`
-	CNI        string `json:"cni,omitempty"`
-	Container  bool   `json:"container,omitempty"`
+	Kubernetes       string `json:"kubernetes,omitempty"`
+	CNI              string `json:"cni,omitempty"`
+	Container        bool   `json:"container,omitempty"`
+	DisableKubeProxy bool   `json:"disableKubeProxy,omitzero"`
 }
 
 // NodeFacts are what the plan reads of a node's facts, node.status.k8s: its kind and the
