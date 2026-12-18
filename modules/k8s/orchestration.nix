@@ -245,10 +245,9 @@ in
     };
     consistency = [
       (sameOnEveryNode "Cluster")
-      (sameOnEveryNode "Flannel")
+    ] ++ lib.optional (config.chalkos.k8s.cni.provider == "flannel") (sameOnEveryNode "Flannel") ++ [
       (oncePerNode "Cluster")
-      (oncePerNode "Flannel")
-    ];
+    ] ++ lib.optional (config.chalkos.k8s.cni.provider == "flannel") (oncePerNode "Flannel");
     status.columns = [
       {
         name = "APISERVER";

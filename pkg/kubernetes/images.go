@@ -47,6 +47,12 @@ func (i Images) fields() []imageField {
 func (c Cluster) validateImages() error {
 	versions := map[string]imageref.Version{}
 	for _, f := range c.Images.fields() {
+		if f.field == "proxy" && c.DisableKubeProxy {
+			if f.ref != "" {
+				return errors.New("images.proxy: the image disables kube-proxy")
+			}
+			continue
+		}
 		if f.ref == "" {
 			return fmt.Errorf("images.%s: no image", f.field)
 		}
@@ -92,7 +98,7 @@ func checkSkew(kubelet imageref.Version, v map[string]imageref.Version) error {
 	api := v["apiServer"]
 	// In the order of the fields, so that the refusal names the same field every time.
 	for _, field := range []string{"apiServer", "controllerManager", "scheduler", "proxy"} {
-		if version := v[field]; version.Major != kubelet.Major {
+		if version, present := v[field]; present && version.Major != kubelet.Major {
 			return fmt.Errorf("images.%s: %s is of Kubernetes %d, the image's kubelet %s of Kubernetes %d", field, version, version.Major, kubelet, kubelet.Major)
 		}
 	}
@@ -110,7 +116,10 @@ func checkSkew(kubelet imageref.Version, v map[string]imageref.Version) error {
 			return fmt.Errorf("images.%s: %s is %d minors older than images.apiServer %s; it may be at most one minor older", field, v[field], -d, api)
 		}
 	}
-	proxy := v["proxy"]
+	proxy, present := v["proxy"]
+	if !present {
+		return nil
+	}
 	switch d := proxy.Minors(api); {
 	case d > 0:
 		return fmt.Errorf("images.proxy: %s is newer than images.apiServer %s; kube-proxy must not be newer than the API server", proxy, api)

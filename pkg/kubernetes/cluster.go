@@ -70,6 +70,8 @@ type Cluster struct {
 	NodeCIDRMaskSizes ByFamily[int]          `json:"nodeCIDRMaskSizes"`
 	// NodeIP is how nodes without a fixed address pick theirs.
 	NodeIP NodeIP `json:"nodeIP"`
+	// DisableKubeProxy leaves Service routing to an external implementation.
+	DisableKubeProxy bool `json:"disableKubeProxy,omitempty"`
 	// Flannel is flannel's configuration when it is the pod network; nil otherwise.
 	Flannel *Flannel `json:"flannel"`
 	// VIP is the virtual IP one healthy control-plane node holds at a time.
