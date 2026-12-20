@@ -177,7 +177,8 @@ in
               leader = "";
             };
           })
-          (hooks.vip-release.on on.target { when = cel "${restart} && role.vipHolder"; })
+          # A lone voter cannot hand off the VIP. Releasing it suppresses its own candidacy.
+          (hooks.vip-release.on on.target { when = cel "${restart} && role.vipHolder && ${voters} > 1"; })
         ];
         timeout = "1m";
         onTimeout = "fail";
