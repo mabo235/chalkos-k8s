@@ -198,6 +198,7 @@ in
         })
         (hooks.etcd-leave.on on.target {
           when = cel "role.coordinator";
+          done = [ "LEFT_ETCD" ];
           args = {
             throughOthers = false;
             leader = "";
