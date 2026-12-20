@@ -97,7 +97,10 @@ time, in the order of their names, and gives each its config on trial. For each 
    chalkctl refuses the run unless `--allow-disruption` accepts that the cluster's API may be
    unavailable meanwhile.
    Preparing the node issues fresh certificates even when etcd keeps its image. The run takes
-   the member's restart reservation and hands off etcd leadership and the VIPs before delivery.
+   the member's restart reservation when there are at least three voters. With another voter
+   present, it hands off etcd leadership and the VIPs before delivery. A lone voter keeps its
+   VIPs to avoid standing down for ten minutes with no successor. This does not prevent an
+   interruption if the API server or etcd restarts.
 2. chalkctl delivers the config on trial. The node renders its cluster again, restarts
    `k8s-prepare` and the kubelet, and the kubelet replaces the static pods with ones of the new
    images.
