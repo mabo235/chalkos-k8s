@@ -20,6 +20,7 @@
 #   Another control plane checks that.
 # - Before both, the control plane reserves etcd's restart and hands etcd's leadership away. It
 #   keeps the reservation until its member is a healthy voter again.
+# - Only a reboot hands the VIPs away. A live delivery leaves them to the election.
 # - A node of the cluster is drained before its reboot and uncordoned after it.
 # - Between waves, the cluster's health is read from etcd, the API servers and the Nodes.
 {
@@ -186,8 +187,9 @@ in
               leader = "";
             };
           })
-          # A lone voter cannot hand off the VIP. Releasing it suppresses its own candidacy.
-          (hooks.vip-release.on on.target { when = cel "${restart} && role.vipHolder && ${voters} > 1"; })
+          # No vip-release: the node would stand down for ten minutes, and a rollout faster than
+          # that leaves no control plane to hold the VIPs. The election itself moves them once the
+          # holder's API server fails its health checks.
         ];
         timeout = "1m";
         onTimeout = "fail";
