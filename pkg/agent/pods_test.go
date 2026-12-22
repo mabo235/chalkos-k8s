@@ -16,7 +16,7 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes/manifests"
 )
 
-// mirrorPod is the mirror pod of a component's static pod on the node, running the image.
+// mirrorPod returns the mirror pod of a component's static pod on the node, running the image.
 func mirrorPod(component, node, image string, ready bool) *corev1.Pod {
 	status := corev1.ConditionFalse
 	if ready {
@@ -142,16 +142,16 @@ func TestControlPlanePodsOneByOne(t *testing.T) {
 	}
 }
 
-// The static pods run on the node's files once each one written has a Ready mirror pod on the node
-// that carries the certificates hash of its manifest; one on the files before is named, as is one
-// without a mirror pod, also when another pod carries its labels.
+// Every written static pod needs a Ready mirror pod on the node with the certificates hash of its
+// manifest. A pod that still runs on the previous files is reported, and so is one without a mirror
+// pod, even when another pod has its labels.
 func TestStaticPodsOnFiles(t *testing.T) {
 	onFiles := func(component, node, hash string, ready bool) *corev1.Pod {
 		p := mirrorPod(component, node, "image", ready)
 		p.Annotations[manifests.CertificatesAnnotation] = hash
 		return p
 	}
-	// notMirror is the pod as a pod the kubelet did not create from a static pod.
+	// notMirror turns the pod into one that the kubelet did not create from a static pod.
 	notMirror := func(p *corev1.Pod) *corev1.Pod {
 		delete(p.Annotations, corev1.MirrorPodAnnotationKey)
 		return p

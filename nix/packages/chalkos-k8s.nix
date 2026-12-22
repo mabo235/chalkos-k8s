@@ -1,6 +1,6 @@
-# chalkos-k8s's programs, built with the Go toolchain of the pinned chalkos, which names the Go
-# release of chalkos's go.mod: `chalkos-k8s`, which renders the outputs and runs the commands of the
-# flavor's units. Its Go tests run in the check go-test, which builds the same source.
+# The program chalkos-k8s, which renders the outputs and runs the commands of the flavor's units. It
+# is built with the Go release of the pinned chalkos. The check go-test runs its Go tests from the
+# same source.
 {
   lib,
   buildGoModule,
@@ -16,17 +16,16 @@
       ../../go.sum
       ../../cmd
       ../../pkg
-      # The documents and schemas the Go tests read, and the VM checks' programs.
+      # Fixtures of the Go tests, and the programs of the VM checks.
       ../../test/fixtures
       ../../test/nodecheck
       ../../test/registrycheck
-      # The end-to-end tests, which nix/e2e.nix builds as a test program, and the container
-      # test, which nix/container-test.nix builds.
+      # Built as test programs by nix/e2e.nix and nix/container-test.nix.
       ../../test/e2e
       ../../test/container
     ];
   };
-  vendorHash = "sha256-yzX3QNm7OsaBRlycLRK1+pR26QppEUJad9y5N0DsZvw=";
+  vendorHash = "sha256-+M5XlGF6kscZiplQKXBBBtT9UIKWJVatHOGTAC82/Zg=";
   subPackages = [ "cmd/chalkos-k8s" ];
   doCheck = false;
   env.CGO_ENABLED = 0;
