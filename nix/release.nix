@@ -1,7 +1,8 @@
-# The images a chalkos-k8s release publishes: k8s-<minor>-<platform> for each Kubernetes minor of
-# releases.nix, on metal, KVM and the container platform. Each goes to its own repository below
-# ghcr.io/chalkos-dev/chalkos-k8s. This adds the repository and the tag, v<version> of version.nix,
-# to mkImages's result.
+# The images of a chalkos-k8s release for one system: k8s-<minor>-<platform> for each Kubernetes
+# minor of releases.nix, on metal, KVM and the container platform. Each goes to its own repository
+# below ghcr.io/chalkos-dev/chalkos-k8s. This adds the repository and the tag, v<version> of
+# version.nix, to mkImages's result. Both are the same for every system: a release pushes each
+# system's image by its digest, and the tag names an OCI image index of them.
 #
 # - The images record the tag and the commit's revision.
 # - Their manifests record the source, the licence and the commit's time as the creation time.
@@ -14,6 +15,8 @@
   self,
   lib,
   chalkos,
+  # The system the images are built for, such as aarch64-linux.
+  system,
   # The images of the flake, in the form mkImages takes.
   images,
 }:
@@ -36,7 +39,7 @@ let
     "org.opencontainers.image.created" = created;
   };
   built = chalkos.lib.mkImages {
-    inherit tag images;
+    inherit system tag images;
     revision = self.rev or self.dirtyRev or null;
     modules = [ { chalkos.imageDirectory.annotations = annotations; } ];
   };
@@ -53,7 +56,7 @@ lib.listToAttrs (
         repository = "${registry}/${name}";
         inherit tag;
         # The image's SPDX SBOM, named after the repository and created at the commit's time. A
-        # release publishes it as <name>.spdx.json.
+        # release publishes it as <name>.spdx.json, or <name>-arm64.spdx.json for arm64.
         sbom = image.sbom.override (
           { inherit name; } // lib.optionalAttrs (self ? lastModifiedDate) { inherit created; }
         );

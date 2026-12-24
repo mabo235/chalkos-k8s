@@ -31,6 +31,9 @@ The `material` lines are the node's materials, and the last six are the control 
 certificates, which the image names in `chalkos.certificates`. The line `control plane: current`
 of the Kubernetes section says that the API server and etcd serve those certificates and the API
 server answers ready.
+[Certificates and kubeconfigs](course/certificates-and-kubeconfigs.md), a chapter of the course,
+shows what comes from each CA and steps through a control plane's certificates from a boot to
+their renewal.
 
 ## The CAs and keys of a cluster come from the secrets file
 
@@ -107,8 +110,9 @@ chalkd keeps the materials on STATE. It grants the Kubernetes materials to `k8s-
 `material_ca.cross.pem` the new Kubernetes CA cross-signed by the old one. The node issuer stays
 with chalkd, which renews node certificates with it.
 
-A worker holds no CA key, so it issues nothing itself. It uses the kubelet serving CA's certificate
-only to name the issuer of its kubelet's serving certificate in its status.
+A worker holds no CA key, so it issues nothing itself. Its preparation checks that the share holds
+the kubelet serving CA's certificate without its key, and nothing else on a worker reads that
+certificate.
 
 chalkctl issues the `kubeletClient` leaf from the Kubernetes CA each time it delivers a worker's
 materials: common name `system:node:<node>`, organisation `system:nodes`, client use alone, valid
@@ -143,20 +147,20 @@ lock on the certificates, it makes the same check as the rollout's `etcd-quorum`
 other voters keep a healthy quorum without this member. Then it takes etcd's restart reservation,
 the key `/chalkos/k8s/etcd-restart`, for five minutes, which leaves the kubelet time to notice the
 changed manifests and stop the member. A rollout's reboot of a control plane takes the same
-reservation for its drain and reboot, as
-[Upgrades](upgrades.md#one-etcd-member-restarts-at-a-time) describes, so one reservation covers
-every planned restart of an etcd member. While a node holds it, other control planes hold their
-renewals and reboots, and the gate counts the holder's member as unhealthy. A renewal tried again
-while its node holds the reservation renews it for another five minutes, and never shortens a
-longer reservation the node holds for its reboot. Once the renewal wrote the certificates and the
-static pods, and not before, the agent checks once a minute whether the restart is over: its etcd
-member serves the certificate the renewal wrote and is a healthy voter. Then it deletes the
-reservation, as long as it is still on the lease the renewal took, which leaves a reservation that
-a reboot took in the node's name since alone. It also deletes the renewal's mark, which keeps a
-reboot's completion from releasing the reservation while the restart may still be ahead. A renewal's reservation thus lasts
-about a minute or two, and five minutes when the agent cannot release it. When the reservation cannot be read, both the renewal and the gate wait. A renewal
-that has to wait is tried again with the agent's usual backoff, from one minute up to an hour,
-and chalkd logs:
+reservation for its drain and reboot, as [Upgrades](upgrades.md#one-etcd-member-restarts-at-a-time)
+describes, so one reservation covers every planned restart of an etcd member. While a node holds it,
+other control planes hold their renewals and reboots, and the gate counts the holder's member as
+unhealthy. A renewal tried again while its node holds the reservation renews it for another five
+minutes, and never shortens a longer reservation the node holds for its reboot. Once the renewal
+wrote the certificates and the static pods, and not before, the agent checks once a minute whether
+the restart is over: its etcd member serves the certificate the renewal wrote and is a healthy
+voter. Then it deletes the reservation, as long as it is still on the lease the renewal took, which
+leaves a reservation that a reboot took in the node's name since alone. It also deletes the
+renewal's mark, which keeps a reboot's completion from releasing the reservation while the restart
+may still be ahead. A renewal's reservation thus lasts about a minute or two, and five minutes when
+the agent cannot release it. When the reservation cannot be read, both the renewal and the gate
+wait. A renewal that has to wait is tried again with the agent's usual backoff, from one minute up
+to an hour, and chalkd logs:
 
 ```text
 Kubernetes control-plane certificates: renewal failing: waiting for etcd's quorum: without cp1 etcd has 1 healthy voter of 3, fewer than the 2 its quorum needs; expires 2027-11-02T09:14:05Z; trying again in 1m0s
@@ -263,15 +267,17 @@ the cluster CA, accept, switch, refresh and finish, which
 [A rotation replaces a CA in four phases](https://chalkos.dev/how-it-works/node/certificates/#a-rotation-replaces-a-ca-in-four-phases)
 explains. The descriptor's `rotations` say what each phase does beyond delivering the materials:
 the control planes take each phase one at a time, and each counts once its hook
-`components-current` finds its Node Ready and its control-plane pods current. The workers get their
-materials after them.
+`components-current` finds its Node Ready and its control-plane pods running on the phase's files.
+The workers get their materials after them.
 
 - `cas` replaces the four CAs together. In the last control plane's turn of the accept, the switch
   and the finish, the add-ons' workloads restart once `kube-root-ca.crt` holds that node's CAs,
   since their pods read the CAs at start. Only the leading controller-manager publishes
   `kube-root-ca.crt`, and by the last turn every control plane runs on the phase's CAs, whichever
-  one leads. Once every node applied the refresh, every kubelet, the workers' included, removes
-  its serving certificate and requests a new one, which the new kubelet serving CA signs.
+  one leads. That control plane's `components-current` also waits until every add-on workload was
+  restarted with the CAs of the phase. If the restart fails, the control plane's turn runs again.
+  Once every node applied the refresh, every kubelet, the workers' included, removes its serving
+  certificate and requests a new one, which the new kubelet serving CA signs.
 - `serviceAccountKey` replaces the key that signs service-account tokens. Once every control plane
   applied the refresh, the add-ons' workloads restart, so their pods get tokens of the new key.
 - `encryptionKey` replaces the key that encrypts Secrets in etcd. Once every control plane applied
@@ -287,7 +293,7 @@ that answers DENIED until someone acts. While a guard holds, chalkctl prints it 
 | Rotation | Guard | Holds while |
 | --- | --- | --- |
 | `cas` | `outputs` | a kubeconfig that `chalkctl k8s kubeconfig` wrote to a file was issued by the old Kubernetes CA |
-| `cas` | `podsTrustCA`, hook `pods-trust-ca` | a running pod that mounts `kube-root-ca.crt` started before the rotation began, when the new Kubernetes CA was made, so it read the old CA alone; DENIED `NEEDS_RESTART` with the pods |
+| `cas` | `podsTrustCA`, hook `pods-trust-ca` | a running pod that mounts `kube-root-ca.crt` started before every node had applied the accept, so it may have read the old CA alone; DENIED `NEEDS_RESTART` with the pods |
 | `serviceAccountKey` | `finishAfter` | `serviceAccount.maxTokenExpirationSeconds` of the `Cluster` document, one hour by default, has not passed since the switch |
 | `serviceAccountKey` | `tokensCurrent`, hook `tokens-current` | a pod that started before the switch may hold a projected token of the old key, RETRY until its kubelet renews it; or a Secret of type `kubernetes.io/service-account-token` created before the switch holds one, DENIED `RECREATE` |
 | `encryptionKey` | `encryptedCurrent`, hook `encrypted-current` | etcd holds an object encrypted with the old key; RETRY, which rewrites the objects again; `--finish-now` does not pass it |
@@ -323,7 +329,7 @@ The revocation lists are chalkos's: chalkd on every node enforces them, as
 describes. The Kubernetes API server reads neither list: it accepts a kubelet client certificate of
 the Kubernetes CA until the certificate expires. The flavor therefore takes part in a revocation
 only for a retired name, through the descriptor's `revoke` phase. A cutoff needs nothing from
-Kubernetes, and the hook answers so.
+Kubernetes, so the phase skips its action for one.
 
 ### A cutoff leaves the kubelet's client certificates valid
 
@@ -436,8 +442,8 @@ that of a refused write with `writing to the registry needs a client certificate
 The registry also serves reads to certificates of the `ClusterRegistry`'s `readerCAs`, the CAs of
 other clusters. Such a certificate never writes, and the node's lists do not apply to it.
 
-An admin pushes images over TLS with an admin client file, as `chalkbuild copy` does, which [Push the
-images](../k8s/cluster-registry.md#push-the-images) shows. The operations `chalkctl k8s
+An admin pushes images over TLS with an admin client file, as `chalkbuild copy` does, which [Push
+the images](../k8s/cluster-registry.md#push-the-images) shows. The operations `chalkctl k8s
 registry-list`, `registry-delete` and `registry-gc` do not reach the registry's port: their hooks
 ask the registry's socket on each node, and chalkd checks the role each hook declares:
 `registry-list` needs the reader role, `registry-delete` and `registry-gc` the admin role.

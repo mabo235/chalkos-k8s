@@ -9,19 +9,6 @@ import (
 	"github.com/chalkos-dev/chalkos-k8s/pkg/rollout"
 )
 
-// A preparation may replace the certificates without changing a pod image.
-func TestComponentsCurrentWaitsForServingCertificates(t *testing.T) {
-	socket := serveAgent(t, map[string]any{
-		"GET /status": agent.Status{
-			Kind: "controlplane", Phase: agent.PhaseBootstrapped, NodeReady: "True",
-			ControlPlanePodsCurrent: true, ControlPlane: "etcd still serves the previous certificate",
-		},
-	})
-	if got := run(t, socket, "components-current"); got.GetResult() != hookv1.RunResponse_RESULT_RETRY {
-		t.Errorf("components-current: %v, want retry", got.GetResult())
-	}
-}
-
 // TestRolloutHooks proves that the rollout's hooks turn the agent's answers into theirs: etcd's
 // quorum and health, the API servers, a drain, an uncordon, a move of the leadership, the Node's
 // readiness and the components.

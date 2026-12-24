@@ -88,6 +88,8 @@ func TestRegistryMirrors(t *testing.T) {
 	}
 }
 
+// TestRegistryMirrorsPrivateCA proves that a Registry's ca applies to pulls from that registry's
+// server, with and without a Mirror, and not to the mirror's endpoints.
 func TestRegistryMirrorsPrivateCA(t *testing.T) {
 	ca, err := pki.NewCA("test", time.Now())
 	if err != nil {
@@ -113,11 +115,53 @@ spec: {registry: docker.io, endpoints: ["https://mirror.example"]}
 		t.Fatal(err)
 	}
 	got := tree(t, certs)
-	if got["10.0.0.5:5000/ca.crt"] != ca.Certificate || got["10.0.0.5:5000/hosts.toml"] != "ca = \"ca.crt\"\n" {
+	if got["10.0.0.5:5000/ca.crt"] != ca.Certificate || got["10.0.0.5:5000/hosts.toml"] != "ca = \"ca.crt\"\nserver = \"https://10.0.0.5:5000\"\n" {
 		t.Error("missing or changed private registry CA")
 	}
 	if !strings.HasPrefix(got["docker.io/hosts.toml"], "ca = \"/run/chalkos/node/cluster-ca.pem\"\nserver = ") {
 		t.Error("cluster CA must apply to the registry server, not its mirror")
+	}
+}
+
+// A Mirror endpoint is verified with the ca of the Registry for the endpoint's own host. The
+// endpoints stay in the Mirror's order.
+func TestRegistryMirrorsEndpointCA(t *testing.T) {
+	ca, err := pki.NewCA("test", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	docs := fmt.Sprintf(`apiVersion: oci.chalkos.dev/v1alpha1
+kind: Registry
+metadata: {name: private}
+spec: {host: "10.0.0.5:5000", ca: %q}
+---
+apiVersion: oci.chalkos.dev/v1alpha1
+kind: Registry
+metadata: {name: nodes}
+spec: {host: nodes.example, ca: cluster}
+---
+apiVersion: oci.chalkos.dev/v1alpha1
+kind: Mirror
+metadata: {name: hub}
+spec:
+  registry: index.docker.io
+  endpoints: ["https://public.example", "https://10.0.0.5:5000/v2/docker.io", "https://nodes.example"]
+`, ca.Certificate)
+	certs := filepath.Join(t.TempDir(), "certs.d")
+	if err := RegistryMirrors(runtimeDocs(t, docs), certs, t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	const endpoint = "\n[host.%q]\n  capabilities = [\"pull\", \"resolve\"]\n"
+	want := "server = \"https://registry-1.docker.io\"\n" +
+		fmt.Sprintf(endpoint, "https://public.example") +
+		fmt.Sprintf(endpoint+"  override_path = true\n  ca = %q\n", "https://10.0.0.5:5000/v2/docker.io", filepath.Join(certs, "10.0.0.5:5000", "ca.crt")) +
+		fmt.Sprintf(endpoint+"  ca = \"/run/chalkos/node/cluster-ca.pem\"\n", "https://nodes.example")
+	got := tree(t, certs)
+	if got["docker.io/hosts.toml"] != want {
+		t.Errorf("docker.io/hosts.toml = %q, want %q", got["docker.io/hosts.toml"], want)
+	}
+	if got["10.0.0.5:5000/ca.crt"] != ca.Certificate {
+		t.Errorf("10.0.0.5:5000/ca.crt = %q, want the Registry's ca", got["10.0.0.5:5000/ca.crt"])
 	}
 }
 

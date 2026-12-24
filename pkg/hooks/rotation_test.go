@@ -1,6 +1,7 @@
 package hooks
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -8,6 +9,7 @@ import (
 	hookv1 "github.com/chalkos-dev/chalkos/pkg/api/hook/v1"
 
 	"github.com/chalkos-dev/chalkos-k8s/pkg/agent"
+	"github.com/chalkos-dev/chalkos-k8s/pkg/kubernetes"
 )
 
 // TestRotationHooks proves that the rotations' hooks pass on the agent's answers: the kubelet's
@@ -74,14 +76,63 @@ func TestFinishGuards(t *testing.T) {
 		t.Errorf("tokens-current while kubelets renew tokens: %v", r)
 	}
 
+	// The agent gets the time of the accept, or the zero time if the rotation has none.
+	var accepted string
 	current := serveAgent(t, map[string]any{
-		"GET /pods-trust-ca": agent.PodsTrustCA{Pods: []string{}},
-		"GET /tokens":        agent.Tokens{Pods: []string{}, Secrets: []string{}},
+		"GET /pods-trust-ca": func(query url.Values) any {
+			accepted = query.Get("accepted")
+			return agent.PodsTrustCA{Pods: []string{}}
+		},
+		"GET /tokens": agent.Tokens{Pods: []string{}, Secrets: []string{}},
 	})
-	if r := run(t, current, "pods-trust-ca"); !ok(r) {
-		t.Errorf("pods-trust-ca without pods from before the rotation: %v", r)
+	if r := run(t, current, "pods-trust-ca"); !ok(r) || accepted != "0001-01-01T00:00:00Z" {
+		t.Errorf("pods-trust-ca without pods from before the rotation: %v, accepted %q", r, accepted)
+	}
+	if r := runWith(t, current, "pods-trust-ca", map[string]any{"accepted": "2026-12-09T10:10:01.5Z"}); !ok(r) || accepted != "2026-12-09T10:10:01.5Z" {
+		t.Errorf("pods-trust-ca with the time of the accept: %v, accepted %q", r, accepted)
 	}
 	if r := runWith(t, current, "tokens-current", args); !ok(r) {
 		t.Errorf("tokens-current without tokens of the old key: %v", r)
+	}
+}
+
+// TestComponentsCurrentFiles checks the gate of a control plane's turn in a rotation. The old static
+// pods are Ready and run the right images, but not on the files the rotation delivered. Only the
+// argument files makes the hook wait for the new ones.
+func TestComponentsCurrentFiles(t *testing.T) {
+	files := map[string]any{"files": true}
+	status := agent.StatusAnswer{Kind: kubernetes.KindControlPlane, Phase: agent.PhaseBootstrapped, NodeReady: "True", ControlPlanePods: "current", ControlPlanePodsCurrent: true,
+		ControlPlane: "etcd runs on files the node replaced"}
+	old := serveAgent(t, map[string]any{"GET /status": status})
+	if r := runWith(t, old, "components-current", files); r.GetResult() != hookv1.RunResponse_RESULT_RETRY ||
+		r.GetMessage() != "its control plane: etcd runs on files the node replaced" {
+		t.Errorf("components-current on the old files: %v", r)
+	}
+	if r := run(t, old, "components-current"); !ok(r) {
+		t.Errorf("components-current without files: %v", r)
+	}
+	status.ControlPlane, status.ControlPlaneCurrent = "current", true
+	if r := runWith(t, serveAgent(t, map[string]any{"GET /status": status}), "components-current", files); !ok(r) {
+		t.Errorf("components-current on the current files: %v", r)
+	}
+}
+
+// TestComponentsCurrentAddons checks the gate of the last control plane in the rotation of the
+// Kubernetes CAs. It waits while an add-on did not restart with the current CAs. Without the
+// argument addons, the hook does not ask for them.
+func TestComponentsCurrentAddons(t *testing.T) {
+	status := agent.StatusAnswer{Kind: "worker", NodeReady: "True"}
+	addons := map[string]any{"addons": true}
+	left := serveAgent(t, map[string]any{"GET /status": status, "GET /addons-to-restart": []string{"kube-system/Deployment/coredns"}})
+	if r := runWith(t, left, "components-current", addons); r.GetResult() != hookv1.RunResponse_RESULT_RETRY ||
+		r.GetMessage() != "1 add-on workload did not restart with the current Kubernetes CAs: kube-system/Deployment/coredns" {
+		t.Errorf("components-current with an add-on to restart: %v", r)
+	}
+	if r := run(t, left, "components-current"); !ok(r) {
+		t.Errorf("components-current without addons: %v", r)
+	}
+	none := serveAgent(t, map[string]any{"GET /status": status, "GET /addons-to-restart": []string{}})
+	if r := runWith(t, none, "components-current", addons); !ok(r) {
+		t.Errorf("components-current after the restart: %v", r)
 	}
 }

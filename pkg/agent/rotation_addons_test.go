@@ -37,7 +37,9 @@ func TestRestartAddons(t *testing.T) {
 		other := secretsCA(t)
 		meta := func(namespace, name, manager string) metav1.ObjectMeta {
 			return metav1.ObjectMeta{Namespace: namespace, Name: name,
-				ManagedFields: []metav1.ManagedFieldsEntry{{Manager: manager, Operation: metav1.ManagedFieldsOperationApply}}}
+				// The fake API drops an incomplete entry when the object is patched.
+				ManagedFields: []metav1.ManagedFieldsEntry{{Manager: manager, Operation: metav1.ManagedFieldsOperationApply, APIVersion: "apps/v1",
+					FieldsType: "FieldsV1", FieldsV1: &metav1.FieldsV1{Raw: []byte(`{"f:spec":{"f:replicas":{}}}`)}}}}
 		}
 		client := withAPI(s,
 			&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Namespace: "kube-system", Name: "kube-root-ca.crt"}, Data: map[string]string{"ca.crt": share.CABundle()}},
@@ -88,12 +90,23 @@ func TestRestartAddons(t *testing.T) {
 			}
 			return handled, ds, nil
 		})
+		addons := []string{"kube-system/Deployment/coredns", "monitoring/Deployment/exporter", "kube-flannel/DaemonSet/kube-flannel-ds"}
+		if left, err := agentOf(s).AddonsToRestart(ctx); err != nil || !slices.Equal(left, addons) {
+			t.Errorf("to restart: %v, %v, want %v", left, err, addons)
+		}
 		resp, err := agentOf(s).RestartAddons(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if want := []string{"kube-system/Deployment/coredns", "monitoring/Deployment/exporter", "kube-flannel/DaemonSet/kube-flannel-ds"}; !slices.Equal(resp.Restarted, want) {
-			t.Errorf("restarted %v, want %v", resp.Restarted, want)
+		if left, err := agentOf(s).AddonsToRestart(ctx); err != nil || len(left) != 0 {
+			t.Errorf("to restart after the restart: %v, %v", left, err)
+		}
+		// The accept of a rotation adds a CA.
+		if left, err := notRestarted(ctx, client.AppsV1(), share.CABundle()+other); err != nil || !slices.Equal(left, addons) {
+			t.Errorf("to restart with another CA: %v, %v, want %v", left, err, addons)
+		}
+		if !slices.Equal(resp.Restarted, addons) {
+			t.Errorf("restarted %v, want %v", resp.Restarted, addons)
 		}
 		if d, _ := client.AppsV1().Deployments("default").Get(ctx, "web", metav1.GetOptions{}); d.Spec.Template.Annotations[restartedAnnotation] != "" {
 			t.Error("the cluster's own workload restarted")
@@ -107,6 +120,31 @@ func TestRestartAddons(t *testing.T) {
 			t.Error("a workload's pod template was not changed")
 		}
 	})
+}
+
+// TestNotRestartedInTheSwitch checks that a workload restarted in the accept of a rotation still has
+// to restart in the switch. Both phases trust the same two CAs, but another one issues.
+func TestNotRestartedInTheSwitch(t *testing.T) {
+	old, next := secretsCA(t), secretsCA(t)
+	accept, err := rootCAsDigest(old + next)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Namespace: "kube-system", Name: "coredns",
+		ManagedFields: []metav1.ManagedFieldsEntry{{Manager: kapply.FieldManager, Operation: metav1.ManagedFieldsOperationApply}}}}
+	d.Spec.Template.Annotations = map[string]string{rootCAsAnnotation: accept}
+	apps := fake.NewClientset(d).AppsV1()
+	for _, tc := range []struct {
+		phase, bundle string
+		want          []string
+	}{
+		{"accept", old + next, nil},
+		{"switch", next + old, []string{"kube-system/Deployment/coredns"}},
+	} {
+		if left, err := notRestarted(context.Background(), apps, tc.bundle); err != nil || !slices.Equal(left, tc.want) {
+			t.Errorf("to restart in the %s: %v, %v, want %v", tc.phase, left, err, tc.want)
+		}
+	}
 }
 
 // secretsCA returns the certificate of a CA from other secrets.

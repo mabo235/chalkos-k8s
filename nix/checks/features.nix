@@ -64,7 +64,10 @@ let
     in
     {
       ceph = has "rbd" && config.services.lvm.enable;
-      cephVolume = config.chalkos.usr.links ? "bin/pvs" && config.chalkos.usr.links ? "sbin/vgcreate";
+      cephVolume =
+        config.chalkos.usr.links ? "bin/pvs"
+        && config.chalkos.usr.links ? "sbin/vgcreate"
+        && lib.hasInfix "/dev/rbd" (config.environment.etc."lvm/lvm.conf".text or "");
       kubevirt = lib.elem "kubevirt" config.chalkos.kernel.moduleGroups;
       iommu = lib.elem "intel_iommu=on" config.boot.kernelParams && has "vfio_pci";
       longhorn = config.systemd.services ? iscsid && config.chalkos.usr.links ? "sbin/iscsiadm";
