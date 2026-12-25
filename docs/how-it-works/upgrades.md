@@ -113,10 +113,9 @@ time, in the order of their names, and gives each its config on trial. For each 
    `k8s-prepare` and the kubelet, and the kubelet replaces the static pods with ones of the new
    images.
 3. The `delivered` gate `components-current` waits until the node's Node is Ready and the mirror
-   pods of kube-apiserver, kube-controller-manager, kube-scheduler and etcd name the configured
-   images and are Ready. It also checks the serving certificates and the hashes of the files
-   mounted by the pods. The kubelet replaces a static pod and its mirror pod together, so a pod that
-   names the new image belongs to the new pod. A Node whose Ready condition names the container
+   pods of kube-apiserver, kube-controller-manager, kube-scheduler and etcd name the new images
+   and are Ready. The kubelet replaces a static pod and its mirror pod together, so a Ready mirror
+   pod that names the new image belongs to the new pod. A Node whose Ready condition names the container
    network as its only cause, `NetworkReady=false`, passes too: a cluster created without a CNI
    keeps its Nodes NotReady until one runs, and the static pods use the host's network.
 4. chalkctl confirms the trial, which the node keeps only once its own health check, the kubelet's
@@ -127,9 +126,10 @@ time, in the order of their names, and gives each its config on trial. For each 
 The other nodes get the config once every control plane runs the new API server, and each passes
 the same `delivered` gate, which on a worker checks its Node alone. A control plane whose static
 pods do not come up by the trial's deadline stops the run, and its config rolls back. The nodes
-done before it keep the new API server, which the skew policy allows. The version skew check
-covers Kubernetes components. Check etcd compatibility separately. Its previous pod may still
-serve requests until the kubelet replaces it, so the gate checks its image and readiness too.
+done before it keep the new API server, which the skew policy allows. The plan hook
+does not compare etcd's version. The gate checks etcd's pod all the same: the API server answers
+while the previous etcd pod still runs, and the next control plane must not replace its etcd
+before this one is back.
 
 Run again, the same command continues. A node that runs the delivery's config already gets nothing,
 and passes the `delivered` gate before the run goes on, as the bring-up's output shows:

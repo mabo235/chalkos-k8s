@@ -107,7 +107,16 @@ in
     };
   }
   //
-    lib.genAttrs [ "plan" "etcd-quorum" "etcd-health" "api-servers" "node-ready" "daemonsets-ready" "components-current" ]
+    lib.genAttrs
+      [
+        "plan"
+        "etcd-quorum"
+        "etcd-health"
+        "api-servers"
+        "node-ready"
+        "daemonsets-ready"
+        "components-current"
+      ]
       (
         _:
         chalkosLib.hook {

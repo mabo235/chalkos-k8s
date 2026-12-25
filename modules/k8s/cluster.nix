@@ -24,12 +24,12 @@ in
     inputs = [
       "Node"
       "Cluster"
-    ] ++ lib.optional (config.chalkos.k8s.cni.provider == "flannel") "Flannel" ++ [
       "Endpoint"
       "Host"
       "Network"
       "Volume"
-    ];
+    ]
+    ++ lib.optional (config.chalkos.k8s.cni.provider == "flannel") "Flannel";
     render = [
       "${chalkos-k8s}/bin/chalkos-k8s"
       "render"

@@ -25,9 +25,14 @@ type ControlPlanePod struct {
 	Message string `json:"message,omitempty"`
 }
 
-// controlPlanePods reads the mirror pods of the node's apiserver, controller-manager, scheduler
-// and etcd. It reports the first problem until every mirror pod is Ready on the configured image.
-// An API server can answer while the previous etcd image still runs.
+// controlPlanePods reads the mirror pods of the node's API server, controller manager, scheduler
+// and etcd. It returns them in that order, each with what is wrong with it, and a summary.
+//
+// The summary is controlPlaneCurrent once each runs the cluster's image and is Ready, and the first
+// problem otherwise. The kubelet replaces the mirror pod together with its static pod, so a Ready
+// mirror pod with the new image belongs to the new pod. etcd counts too, because the API server
+// answers while the previous etcd pod still runs. If the pods cannot be listed, the list is empty
+// and the summary says why.
 func controlPlanePods(ctx context.Context, cs kubernetes.Interface, c k8s.Cluster, node string) ([]*ControlPlanePod, string) {
 	pods, err := cs.CoreV1().Pods(metav1.NamespaceSystem).List(ctx, metav1.ListOptions{
 		LabelSelector: manifests.Selector(""),

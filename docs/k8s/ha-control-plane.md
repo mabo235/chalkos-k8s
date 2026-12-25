@@ -270,9 +270,7 @@ leave with a message such as
 `without cp3 etcd has 2 voters, 1 healthy, fewer than the 2 a quorum needs`. Bring the unhealthy
 member back first; [`chalkctl k8s etcd-members`](../reference/operations.md#etcd-members) shows
 which one it is. A remove phase that fails retires nothing, so the same command run again
-continues. If the control plane already left etcd but the command stopped before retiring its
-name, run the same command again. The remove phase accepts an already completed leave and
-continues with retirement. It still stops if the leave would break quorum.
+continues, also when the node had left etcd already.
 
 ## Replace a failed machine
 

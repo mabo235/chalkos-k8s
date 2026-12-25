@@ -41,7 +41,6 @@ func Cluster(docs config.Documents, img kubernetes.Image) (kubernetes.Cluster, e
 		return kubernetes.Cluster{}, fmt.Errorf("%s: %w", kdoc, err)
 	}
 	c := kubernetes.Cluster{
-		DisableKubeProxy:               img.DisableKubeProxy,
 		Kind:                           node.Type,
 		Endpoint:                       endpoint.url,
 		EndpointAddresses:              endpoint.addresses,

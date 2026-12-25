@@ -60,7 +60,7 @@ in
     kubeProxy.enable = lib.mkOption {
       type = lib.types.bool;
       default = true;
-      description = "Install kube-proxy. Disable it only when another component provides Kubernetes Service routing. Omit images.proxy on such images.";
+      description = "Whether the control planes apply kube-proxy. Turn it off for a cluster whose CNI routes Services itself, such as Cilium with its kube-proxy replacement; the `Cluster` document then has no `images.proxy`.";
     };
     cni.provider = lib.mkOption {
       type = lib.types.enum [
@@ -83,7 +83,7 @@ in
     chalkos.flavorFacts = {
       kubernetes = cfg.package.version;
       cni = cfg.cni.provider;
-    } // lib.optionalAttrs (!cfg.kubeProxy.enable) { disableKubeProxy = true; };
+    };
     # --8<-- [end:flavor]
     # Records the Kubernetes release on the image's OCI manifest, for registries and their users.
     chalkos.imageDirectory.annotations."dev.chalkos.k8s.version" = cfg.package.version;

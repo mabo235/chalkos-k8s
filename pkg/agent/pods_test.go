@@ -33,7 +33,8 @@ func mirrorPod(component, node, image string, ready bool) *corev1.Pod {
 	}
 }
 
-// Each mirror pod on the node must name the cluster's image and be Ready.
+// The control plane's pods are current once the mirror pods of all four components on the node
+// have the cluster's image and are Ready. Another node's pods do not count.
 func TestControlPlanePods(t *testing.T) {
 	c := k8s.Cluster{Images: k8s.Images{
 		KubeAPIServer:         "registry.k8s.io/kube-apiserver:v1.37.2",
@@ -91,7 +92,8 @@ func TestControlPlanePodsFromTheWatchCache(t *testing.T) {
 	}
 }
 
-// Each component's pod reports its image, readiness and any problem.
+// Each component's pod, including etcd's, is reported with its image, its readiness and what is
+// wrong with it. Without a mirror pod the image is empty.
 func TestControlPlanePodsOneByOne(t *testing.T) {
 	c := k8s.Cluster{Images: k8s.Images{
 		KubeAPIServer:         "registry.k8s.io/kube-apiserver:v1.37.2",

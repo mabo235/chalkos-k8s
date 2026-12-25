@@ -31,7 +31,7 @@ import (
 // pod network, the cluster DNS.
 func Render(c kubernetes.Cluster) ([]map[string]any, error) {
 	configs := rbac()
-	if !c.DisableKubeProxy {
+	if c.Images.KubeProxy != "" {
 		proxy, err := kubeProxy(c)
 		if err != nil {
 			return nil, err
@@ -48,11 +48,10 @@ func Render(c kubernetes.Cluster) ([]map[string]any, error) {
 	configs = append(configs, coreDNS(c)...)
 	objects := make([]map[string]any, len(configs))
 	for i, config := range configs {
-		obj, err := runtime.DefaultUnstructuredConverter.ToUnstructured(config)
-		if err != nil {
+		var err error
+		if objects[i], err = runtime.DefaultUnstructuredConverter.ToUnstructured(config); err != nil {
 			return nil, err
 		}
-		objects[i] = obj
 	}
 	return objects, nil
 }
